@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orivoclass Admin</title>
 <style>
-  :root { --bg:#170a22; --panel:#241236; --ink:#eef2ff; --muted:#f5c6dc; --brand:#ff4d8d; --brand-2:#ffb703; }
+  :root { --bg:#ffffff; --panel:#f3f3f3; --ink:#0a0a0a; --muted:#555555; --brand:#c6ff00; --brand-2:#ff5e3a; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-  header { padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,.08); font-weight: 800; }
+  header { padding: 18px 24px; border-bottom: 1px solid rgba(0,0,0,.08); font-weight: 800; }
   main { padding: 24px; display: grid; gap: 20px; max-width: 1100px; margin: 0 auto; }
-  .card { background: var(--panel); border: 1px solid rgba(255,255,255,.07); border-radius: 14px; padding: 20px; }
+  .card { background: var(--panel); border: 1px solid rgba(0,0,0,.07); border-radius: 14px; padding: 20px; }
   h2 { margin: 0 0 12px; font-size: 1.1rem; }
   form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; }
   label { font-size: .8rem; color: var(--muted); display: grid; gap: 4px; }
-  input { padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.25); color: var(--ink); }
+  input { padding: 10px; border-radius: 8px; border: 1px solid rgba(0,0,0,.12); background: #ffffff; color: var(--ink); }
   button { padding: 10px 14px; border: 0; border-radius: 8px; font-weight: 700; cursor: pointer;
            background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #06101f; }
-  button.secondary { background: rgba(255,255,255,.1); color: var(--ink); }
+  button.secondary { background: rgba(0,0,0,.1); color: var(--ink); }
   table { width: 100%; border-collapse: collapse; font-size: .92rem; }
-  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(0,0,0,.06); }
   th { color: var(--muted); font-weight: 600; }
   .pill { padding: 3px 9px; border-radius: 999px; font-size: .78rem; }
   .pending { background: rgba(250,204,21,.15); color: #fde68a; }
@@ -38,6 +38,8 @@
     <form id="add-form">
       <label>Company name <input name="company_name" required></label>
       <label>Destination URL <input name="destination_url" placeholder="https://..." required></label>
+      <label>Country <input name="country" placeholder="Kenya" value="Kenya"></label>
+      <label>KES per unique visitor <input name="rate_per_visitor" type="number" min="0" step="0.01" value="0"></label>
       <button type="submit">Add</button>
     </form>
     <div class="msg" id="add-msg"></div>
@@ -65,9 +67,20 @@
   <section class="card">
     <h2>Stats by link</h2>
     <table>
-      <thead><tr><th>Link</th><th>Advertiser</th><th>Unique visitors</th><th></th></tr></thead>
-      <tbody id="stats-body"><tr><td colspan="4">Loading…</td></tr></tbody>
+      <thead><tr><th>Link</th><th>Advertiser</th><th>Owner ID</th><th>Visitors</th><th>Earned</th><th></th></tr></thead>
+      <tbody id="stats-body"><tr><td colspan="6">Loading…</td></tr></tbody>
     </table>
+  </section>
+
+  <section class="card">
+    <h2>Record a payout</h2>
+    <p class="sub">Pay the person manually, then record it here so their balance goes down.</p>
+    <form id="payout-form">
+      <label>User ID <input name="user_id" type="number" required></label>
+      <label>Amount (KES) <input name="amount" type="number" min="1" step="0.01" required></label>
+      <button type="submit">Record payout</button>
+    </form>
+    <div class="msg" id="payout-msg"></div>
   </section>
 
   <section class="card" id="countries-card" style="display:none">
@@ -104,6 +117,7 @@
           <td>${a.certificate_number ? esc(a.certificate_number) : "—"}</td>
           <td class="row-actions">
             ${a.status === "pending" ? `<button class="secondary" onclick="approve(${a.id})">Approve</button>` : ""}
+            <button class="secondary" onclick="setRate(${a.id}, ${Number(a.rate_per_visitor || 0)})">KES ${Number(a.rate_per_visitor || 0)}/visitor</button>
           </td>
         </tr>`).join("");
     } catch (e) {
@@ -115,12 +129,14 @@
     const body = document.getElementById("stats-body");
     try {
       const { links } = await api("/stats");
-      if (!links.length) { body.innerHTML = "<tr><td colspan='3'>No links yet.</td></tr>"; return; }
+      if (!links.length) { body.innerHTML = "<tr><td colspan='6'>No links yet.</td></tr>"; return; }
       body.innerHTML = links.map((l) => `
         <tr>
           <td class="link">/t/${esc(l.code)}</td>
           <td>${esc(l.advertiser)}</td>
+          <td>${l.owner_user_id ?? "—"}</td>
           <td>${l.unique_visitors}</td>
+          <td>KES ${Number(l.earned || 0).toLocaleString()}</td>
           <td><button class="secondary" onclick="showCountries(${l.id}, '${esc(l.code)}')">By country</button></td>
         </tr>`).join("");
     } catch (e) {
@@ -178,6 +194,29 @@
       body.innerHTML = `<tr><td colspan='2'>${esc(e.message)}</td></tr>`;
     }
   };
+
+  window.setRate = async (id, current) => {
+    const val = prompt("KES paid per unique visitor for this advertiser:", current);
+    if (val === null) return;
+    const msg = document.getElementById("adv-msg");
+    try {
+      await api(`/advertisers/${id}/rate`, { method: "POST", body: JSON.stringify({ rate_per_visitor: Number(val) }) });
+      msg.textContent = `Rate updated to KES ${Number(val)} per visitor.`;
+      loadAdvertisers();
+      loadStats();
+    } catch (e) { msg.textContent = e.message; }
+  };
+
+  document.getElementById("payout-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("payout-msg");
+    try {
+      const f = Object.fromEntries(new FormData(e.target));
+      await api("/payouts", { method: "POST", body: JSON.stringify({ user_id: Number(f.user_id), amount: Number(f.amount) }) });
+      msg.textContent = `Recorded KES ${Number(f.amount)} paid to user ${f.user_id}.`;
+      e.target.reset();
+    } catch (err) { msg.textContent = err.message; }
+  });
 
   loadAdvertisers();
   loadStats();

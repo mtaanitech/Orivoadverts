@@ -91,6 +91,23 @@
     </table>
   </section>
 
+  <section class="card">
+    <h2>Withdrawal requests</h2>
+    <table>
+      <thead><tr><th>Date</th><th>User</th><th>Phone</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+      <tbody id="wd-body"><tr><td colspan="6">Loading…</td></tr></tbody>
+    </table>
+    <div class="msg" id="wd-msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Users</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Certificate</th><th>Balance</th><th></th></tr></thead>
+      <tbody id="users-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+    </table>
+  </section>
+
 </main>
 
 <script>
@@ -218,8 +235,79 @@
     } catch (err) { msg.textContent = err.message; }
   });
 
+  async function loadWithdrawals() {
+    const body = document.getElementById("wd-body");
+    try {
+      const { withdrawals } = await api("/withdrawals");
+      if (!withdrawals.length) { body.innerHTML = "<tr><td colspan='6'>No withdrawal requests yet.</td></tr>"; return; }
+      body.innerHTML = withdrawals.map((w) => `
+        <tr>
+          <td>${esc((w.created_at || "").slice(0, 10))}</td>
+          <td>${esc(w.user_name)} (ID ${w.user_id})</td>
+          <td>${esc(w.phone)}</td>
+          <td>KES ${Number(w.amount).toLocaleString()}</td>
+          <td><span class="pill ${esc(w.status)}">${esc(w.status)}</span></td>
+          <td class="row-actions">
+            ${w.status === "pending" ? `
+              <button onclick="decideWithdrawal('${esc(w.id)}', 'approve')">Approve (paid)</button>
+              <button class="secondary" onclick="decideWithdrawal('${esc(w.id)}', 'reject')">Reject</button>` : ""}
+          </td>
+        </tr>`).join("");
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan='6'>${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  window.decideWithdrawal = async (id, action) => {
+    const msg = document.getElementById("wd-msg");
+    if (action === "approve" && !confirm("Confirm you have already sent this money to the person?")) return;
+    try {
+      await api(`/withdrawals/${id}/${action}`, { method: "POST" });
+      msg.textContent = action === "approve" ? "Approved. Balance updated." : "Rejected. The amount went back to their balance.";
+      loadWithdrawals();
+      loadUsers();
+    } catch (e) { msg.textContent = e.message; }
+  };
+
+  async function loadUsers() {
+    const body = document.getElementById("users-body");
+    try {
+      const { users } = await api("/users");
+      if (!users.length) { body.innerHTML = "<tr><td colspan='5'>No users yet.</td></tr>"; return; }
+      body.innerHTML = users.map((u) => `
+        <tr>
+          <td>${u.id}</td>
+          <td>${esc(u.name)}</td>
+          <td>${esc(u.email)}</td>
+          <td><span class="pill ${u.certificate === "approved" ? "approved" : u.certificate === "pending" ? "pending" : ""}">${u.certificate}</span></td>
+          <td>KES ${Number(u.balance).toLocaleString()}</td>
+          <td>${u.pending_id ? `<button onclick="approveUser(${u.pending_id})">Approve certificate</button>` : ""}</td>
+        </tr>`).join("");
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan='5'>${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  // Approve a user's pending certificate, then set their rate per visitor.
+  window.approveUser = async (advertiserId) => {
+    const msg = document.getElementById("adv-msg");
+    try {
+      const r = await api(`/advertisers/${advertiserId}/approve`, { method: "POST" });
+      const rate = prompt(`Approved, certificate ${r.certificate_number}.\n\nKES paid per unique visitor for this account:`, "0");
+      if (rate !== null && rate !== "") {
+        await api(`/advertisers/${advertiserId}/rate`, { method: "POST", body: JSON.stringify({ rate_per_visitor: Number(rate) }) });
+      }
+      msg.textContent = `Approved. Certificate number: ${r.certificate_number}`;
+      loadUsers();
+      loadAdvertisers();
+      loadStats();
+    } catch (e) { msg.textContent = e.message; }
+  };
+
   loadAdvertisers();
   loadStats();
+  loadWithdrawals();
+  loadUsers();
 </script>
 </body>
 </html>

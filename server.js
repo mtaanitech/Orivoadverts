@@ -300,14 +300,124 @@ app.get("/api/admin/stats", requireAdmin, async (req, res) => {
   res.json({ links: await linkRows((await db.collection("tracked_links").get()).docs) });
 });
 
-app.get("/api/me/stats", async (req, res) => {
-  const user = await currentUser(req);
-  if (!user) return res.status(401).json({ error: "Please log in." });
+// Balance = earned from visitors − paid out − withdrawals still pending.
+async function balanceSummary(user) {
   const snap = await db.collection("tracked_links").where("owner_user_id", "==", user.id).get();
   const links = await linkRows(snap.docs);
   const earned = links.reduce((n, l) => n + l.earned, 0);
   const paid = Number(user.paid_total || 0);
-  res.json({ links, earned_total: earned, paid_total: paid, balance: earned - paid });
+  const pendingSnap = await db.collection("withdrawals").where("user_id", "==", user.id).where("status", "==", "pending").get();
+  const pending = pendingSnap.docs.reduce((n, d) => n + Number(d.data().amount), 0);
+  return { links, earned_total: earned, paid_total: paid, pending_withdrawals: pending, balance: earned - paid - pending };
+}
+
+app.get("/api/me/stats", async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: "Please log in." });
+  const apps = (await db.collection("advertisers").where("user_id", "==", user.id).get()).docs.map((d) => d.data());
+  const approved = apps.find((a) => a.status === "approved");
+  const pending = apps.find((a) => a.status === "pending");
+  const wd = (await db.collection("withdrawals").where("user_id", "==", user.id).get()).docs.map((d) => d.data());
+  wd.sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
+  res.json({
+    name: user.name,
+    certificate: approved ? "approved" : pending ? "pending" : "none",
+    company: (approved || pending || {}).company_name || null,
+    ...(await balanceSummary(user)),
+    withdrawals: wd,
+  });
+});
+
+// Member applies for a certificate. Admin approves it.
+app.post("/api/me/apply", async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: "Please log in." });
+  const { company_name, destination_url, country } = req.body || {};
+  if (!company_name || !destination_url) return res.status(400).json({ error: "Company name and destination URL are required." });
+  try { new URL(destination_url); } catch { return res.status(400).json({ error: "Destination URL is not valid (include https://)." }); }
+  const existing = await db.collection("advertisers").where("user_id", "==", user.id).get();
+  if (existing.docs.some((d) => ["pending", "approved"].includes(d.data().status))) {
+    return res.status(409).json({ error: "You already have an application or a certificate." });
+  }
+  const id = await nextId("advertisers");
+  await db.collection("advertisers").doc(String(id)).set({
+    id, company_name: company_name.trim(), destination_url: destination_url.trim(),
+    country: (country || "Kenya").trim(), user_id: user.id, status: "pending",
+    certificate_number: null, approved_at: null, rate_per_visitor: 0,
+    created_at: new Date().toISOString(),
+  });
+  res.json({ ok: true });
+});
+
+// Member asks to withdraw. Amount is held from the balance until admin decides.
+app.post("/api/me/withdraw", async (req, res) => {
+  const user = await currentUser(req);
+  if (!user) return res.status(401).json({ error: "Please log in." });
+  const phone = String(req.body?.phone || "").replace(/\s/g, "");
+  const amt = Number(req.body?.amount);
+  if (!/^(\+?254|0)[17]\d{8}$/.test(phone)) return res.status(400).json({ error: "Enter a valid Kenyan phone number, e.g. 0712345678." });
+  if (!(amt > 0)) return res.status(400).json({ error: "Enter an amount greater than 0." });
+  const s = await balanceSummary(user);
+  if (amt > s.balance) return res.status(400).json({ error: `You only have KES ${s.balance} available.` });
+  await db.collection("withdrawals").add({
+    user_id: user.id, phone, amount: amt, status: "pending", created_at: new Date().toISOString(),
+  });
+  res.json({ ok: true });
+});
+
+// ---------- Admin: users and withdrawals ----------
+
+app.get("/api/admin/users", requireAdmin, async (req, res) => {
+  const snap = await db.collection("users").get();
+  const rows = [];
+  for (const d of snap.docs) {
+    const u = d.data();
+    const apps = (await db.collection("advertisers").where("user_id", "==", u.id).get()).docs.map((x) => x.data());
+    const approved = apps.find((a) => a.status === "approved");
+    const pending = apps.find((a) => a.status === "pending");
+    const s = await balanceSummary(u);
+    rows.push({
+      id: u.id, name: u.name, email: u.email,
+      certificate: approved ? "approved" : pending ? "pending" : "none",
+      balance: s.balance,
+      pending_id: pending ? pending.id : null,
+    });
+  }
+  res.json({ users: rows });
+});
+
+app.get("/api/admin/withdrawals", requireAdmin, async (req, res) => {
+  const snap = await db.collection("withdrawals").get();
+  const rows = [];
+  for (const d of snap.docs) {
+    const w = d.data();
+    const u = await db.collection("users").doc(String(w.user_id)).get();
+    rows.push({ ...w, id: d.id, user_name: u.exists ? u.data().name : "" });
+  }
+  rows.sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
+  res.json({ withdrawals: rows });
+});
+
+app.post("/api/admin/withdrawals/:id/approve", requireAdmin, async (req, res) => {
+  const ref = db.collection("withdrawals").doc(req.params.id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().status !== "pending") return res.status(400).json({ error: "This withdrawal is not pending." });
+  const w = snap.data();
+  await db.runTransaction(async (tx) => {
+    tx.update(ref, { status: "approved", paid_at: new Date().toISOString() });
+    tx.update(db.collection("users").doc(String(w.user_id)), {
+      paid_total: admin.firestore.FieldValue.increment(Number(w.amount)),
+    });
+  });
+  res.json({ ok: true });
+});
+
+app.post("/api/admin/withdrawals/:id/reject", requireAdmin, async (req, res) => {
+  const ref = db.collection("withdrawals").doc(req.params.id);
+  const snap = await ref.get();
+  if (!snap.exists || snap.data().status !== "pending") return res.status(400).json({ error: "This withdrawal is not pending." });
+  await ref.update({ status: "rejected" });
+  res.json({ ok: true });
 });
 
 app.get("/api/admin/links/:id/countries", requireAdmin, async (req, res) => {

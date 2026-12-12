@@ -1,0 +1,12 @@
+{
+  "name": "orivoclass-render",
+  "main": "server.js",
+  "private": true,
+  "engines": { "node": "20" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "cookie-parser": "^1.4.6",
+    "express": "^4.19.2",
+    "firebase-admin": "^12.0.0"
+  }
+}

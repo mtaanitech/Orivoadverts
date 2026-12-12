@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orivoclass Admin</title>
+<style>
+  :root { --bg:#170a22; --panel:#241236; --ink:#eef2ff; --muted:#f5c6dc; --brand:#ff4d8d; --brand-2:#ffb703; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,.08); font-weight: 800; }
+  main { padding: 24px; display: grid; gap: 20px; max-width: 1100px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid rgba(255,255,255,.07); border-radius: 14px; padding: 20px; }
+  h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; }
+  label { font-size: .8rem; color: var(--muted); display: grid; gap: 4px; }
+  input { padding: 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.25); color: var(--ink); }
+  button { padding: 10px 14px; border: 0; border-radius: 8px; font-weight: 700; cursor: pointer;
+           background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #06101f; }
+  button.secondary { background: rgba(255,255,255,.1); color: var(--ink); }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  th { color: var(--muted); font-weight: 600; }
+  .pill { padding: 3px 9px; border-radius: 999px; font-size: .78rem; }
+  .pending { background: rgba(250,204,21,.15); color: #fde68a; }
+  .approved { background: rgba(34,197,94,.15); color: #86efac; }
+  .msg { font-size: .9rem; color: var(--muted); }
+  .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .link { color: var(--brand-2); word-break: break-all; }
+</style>
+</head>
+<body>
+<header>Orivoclass · Admin</header>
+<main>
+
+  <section class="card">
+    <h2>Add advertiser</h2>
+    <form id="add-form">
+      <label>Company name <input name="company_name" required></label>
+      <label>Destination URL <input name="destination_url" placeholder="https://..." required></label>
+      <button type="submit">Add</button>
+    </form>
+    <div class="msg" id="add-msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Advertisers</h2>
+    <table>
+      <thead><tr><th>Company</th><th>Destination</th><th>Status</th><th>Certificate</th><th>Actions</th></tr></thead>
+      <tbody id="adv-body"><tr><td colspan="5">Loading…</td></tr></tbody>
+    </table>
+    <div class="msg" id="adv-msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Create tracked link</h2>
+    <form id="link-form">
+      <label>Advertiser ID <input name="advertiser_id" type="number" required></label>
+      <label>Owner user ID (optional) <input name="owner_user_id" type="number"></label>
+      <button type="submit">Create link</button>
+    </form>
+    <div class="msg" id="link-msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Stats by link</h2>
+    <table>
+      <thead><tr><th>Link</th><th>Advertiser</th><th>Unique visitors</th><th></th></tr></thead>
+      <tbody id="stats-body"><tr><td colspan="4">Loading…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card" id="countries-card" style="display:none">
+    <h2 id="countries-title">Countries</h2>
+    <table>
+      <thead><tr><th>Country</th><th>Unique visitors</th></tr></thead>
+      <tbody id="countries-body"></tbody>
+    </table>
+  </section>
+
+</main>
+
+<script>
+  const api = (p, opts = {}) => fetch("/api/admin" + p, {
+    headers: { "Content-Type": "application/json" }, ...opts,
+  }).then(async (r) => {
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "Request failed");
+    return data;
+  });
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function loadAdvertisers() {
+    const body = document.getElementById("adv-body");
+    try {
+      const { advertisers } = await api("/advertisers");
+      if (!advertisers.length) { body.innerHTML = "<tr><td colspan='5'>No advertisers yet.</td></tr>"; return; }
+      body.innerHTML = advertisers.map((a) => `
+        <tr>
+          <td>${a.id}. ${esc(a.company_name)}</td>
+          <td class="link">${esc(a.destination_url)}</td>
+          <td><span class="pill ${a.status}">${a.status}</span></td>
+          <td>${a.certificate_number ? esc(a.certificate_number) : "—"}</td>
+          <td class="row-actions">
+            ${a.status === "pending" ? `<button class="secondary" onclick="approve(${a.id})">Approve</button>` : ""}
+          </td>
+        </tr>`).join("");
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan='5'>${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  async function loadStats() {
+    const body = document.getElementById("stats-body");
+    try {
+      const { links } = await api("/stats");
+      if (!links.length) { body.innerHTML = "<tr><td colspan='3'>No links yet.</td></tr>"; return; }
+      body.innerHTML = links.map((l) => `
+        <tr>
+          <td class="link">/t/${esc(l.code)}</td>
+          <td>${esc(l.advertiser)}</td>
+          <td>${l.unique_visitors}</td>
+          <td><button class="secondary" onclick="showCountries(${l.id}, '${esc(l.code)}')">By country</button></td>
+        </tr>`).join("");
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan='3'>${esc(e.message)}</td></tr>`;
+    }
+  }
+
+  window.approve = async (id) => {
+    const msg = document.getElementById("adv-msg");
+    try {
+      const r = await api(`/advertisers/${id}/approve`, { method: "POST" });
+      msg.textContent = `Approved. Certificate number: ${r.certificate_number}`;
+      loadAdvertisers();
+    } catch (e) { msg.textContent = e.message; }
+  };
+
+  document.getElementById("add-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("add-msg");
+    try {
+      const body = Object.fromEntries(new FormData(e.target));
+      const r = await api("/advertisers", { method: "POST", body: JSON.stringify(body) });
+      msg.textContent = `Added as advertiser #${r.id}. Approve it when ready.`;
+      e.target.reset();
+      loadAdvertisers();
+    } catch (err) { msg.textContent = err.message; }
+  });
+
+  document.getElementById("link-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("link-msg");
+    try {
+      const f = Object.fromEntries(new FormData(e.target));
+      const body = {
+        advertiser_id: Number(f.advertiser_id),
+        owner_user_id: f.owner_user_id ? Number(f.owner_user_id) : null,
+      };
+      const r = await api("/links", { method: "POST", body: JSON.stringify(body) });
+      msg.textContent = `Link created: ${location.origin}${r.url}`;
+      loadStats();
+    } catch (err) { msg.textContent = err.message; }
+  });
+
+  window.showCountries = async (id, code) => {
+    const card = document.getElementById("countries-card");
+    const body = document.getElementById("countries-body");
+    document.getElementById("countries-title").textContent = `Countries for /t/${code}`;
+    card.style.display = "block";
+    try {
+      const { countries } = await api(`/links/${id}/countries`);
+      body.innerHTML = countries.length
+        ? countries.map((c) => `<tr><td>${esc(c.country)}</td><td>${c.visitors}</td></tr>`).join("")
+        : "<tr><td colspan='2'>No visitors yet.</td></tr>";
+    } catch (e) {
+      body.innerHTML = `<tr><td colspan='2'>${esc(e.message)}</td></tr>`;
+    }
+  };
+
+  loadAdvertisers();
+  loadStats();
+</script>
+</body>
+</html>

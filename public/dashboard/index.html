@@ -19,8 +19,12 @@
   main { padding: 24px; max-width: 1000px; margin: 0 auto; display: grid; gap: 20px; }
   .card { background: var(--panel); border: 1px solid rgba(0,0,0,.07); border-radius: 16px; padding: 22px; }
   h1 { font-size: 1.6rem; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0; }
   h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .sub { color: var(--muted); margin: 0; }
+  .balance { font-size: 2.6rem; font-weight: 800; margin: 10px 0; text-align: center; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin-top: 14px; }
+  label { font-size: .85rem; color: var(--muted); display: grid; gap: 4px; }
+  input { padding: 10px; border-radius: 8px; border: 1px solid rgba(0,0,0,.15); background: #ffffff; color: var(--ink); font-size: 1rem; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   @media (max-width: 700px) { .stats { grid-template-columns: 1fr; } }
   .stat { padding: 18px; border-radius: 14px; background: rgba(0,0,0,.04); }
@@ -35,6 +39,10 @@
     background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #0a0a0a; font-size: .92rem;
   }
   button.secondary { background: rgba(0,0,0,.1); color: var(--ink); }
+  .pill { padding: 4px 10px; border-radius: 999px; font-size: .82rem; font-weight: 700; }
+  .pending { background: rgba(255,200,0,.25); }
+  .approved, .paid { background: rgba(0,200,120,.25); }
+  .rejected { background: rgba(255,80,80,.2); }
   .msg { color: var(--muted); font-size: .9rem; margin-top: 10px; min-height: 1.2em; }
   .empty { color: var(--muted); padding: 18px 0; }
 </style>
@@ -48,14 +56,33 @@
 <main>
   <section>
     <h1 id="greeting">Welcome</h1>
-    <p class="sub">Here are your tracked links and their results.</p>
+    <p class="sub">Your balance, certificate, and tracked links.</p>
   </section>
 
-  <section class="card" style="text-align:center">
+  <section class="card">
     <h2>Your balance</h2>
-    <p class="sub">What you have earned so far, minus what has been paid to you.</p>
-    <p style="font-size:2.4rem;font-weight:800;margin:10px 0"><span id="balance">KES 0</span></p>
-    <p class="sub">Earned: <span id="earned-total">KES 0</span> · Paid: <span id="paid-total">KES 0</span></p>
+    <div class="balance"><span id="balance">KES 0</span></div>
+    <p class="sub" style="text-align:center">Earned <span id="earned-total">KES 0</span> · Paid <span id="paid-total">KES 0</span> · Waiting <span id="pending-total">KES 0</span></p>
+
+    <form id="withdraw-form" class="row">
+      <label>M-Pesa phone number <input name="phone" placeholder="0712345678" required></label>
+      <label>Amount (KES) <input name="amount" type="number" min="1" step="1" required></label>
+      <button type="submit">Withdraw</button>
+    </form>
+    <div class="msg" id="withdraw-msg"></div>
+  </section>
+
+  <section class="card" id="cert-card">
+    <h2>Your certificate</h2>
+    <div id="cert-body"><p class="sub">Loading…</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Your withdrawals</h2>
+    <table>
+      <thead><tr><th>Date</th><th>Phone</th><th>Amount</th><th>Status</th></tr></thead>
+      <tbody id="wd-body"><tr><td colspan="4" class="empty">No withdrawals yet.</td></tr></tbody>
+    </table>
   </section>
 
   <section class="card">
@@ -75,34 +102,76 @@
     </table>
     <div class="msg" id="links-msg"></div>
   </section>
-
-  <section class="card">
-    <h2>Your certificate</h2>
-    <p class="sub">Available once your advertiser account has been approved.</p>
-    <p style="margin-top:14px"><a class="btn" href="/api/me/certificate.pdf">Download certificate (PDF)</a></p>
-  </section>
 </main>
 
 <script>
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const money = (n) => "KES " + Number(n || 0).toLocaleString();
+
+  function certificateView(data) {
+    const box = document.getElementById("cert-body");
+    if (data.certificate === "approved") {
+      box.innerHTML = `
+        <p class="sub">Your certificate is approved for <b>${esc(data.company)}</b>.</p>
+        <p style="margin-top:14px"><a class="btn" href="/api/me/certificate.pdf">Download certificate (PDF)</a></p>`;
+    } else if (data.certificate === "pending") {
+      box.innerHTML = `<p class="sub">Waiting for approval for <b>${esc(data.company)}</b>. We will let you know once it is approved.</p>`;
+    } else {
+      box.innerHTML = `
+        <p class="sub">Apply for your certificate. Once it is approved, you can download it and start earning.</p>
+        <form id="apply-form" class="row">
+          <label>Company name <input name="company_name" required></label>
+          <label>Destination URL <input name="destination_url" placeholder="https://..." required></label>
+          <label>Country <input name="country" value="Kenya"></label>
+          <button type="submit">Apply</button>
+        </form>
+        <div class="msg" id="apply-msg"></div>`;
+      document.getElementById("apply-form").addEventListener("submit", applyForCertificate);
+    }
+  }
+
+  async function applyForCertificate(e) {
+    e.preventDefault();
+    const msg = document.getElementById("apply-msg");
+    const body = Object.fromEntries(new FormData(e.target));
+    const res = await fetch("/api/me/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { msg.textContent = data.error; return; }
+    load();
+  }
 
   async function load() {
     const res = await fetch("/api/me/stats");
     if (res.status === 401) { location.href = "/"; return; }
-    const { links, balance, earned_total, paid_total } = await res.json();
+    const data = await res.json();
+    const { links, withdrawals } = data;
 
-    const body = document.getElementById("links-body");
+    document.getElementById("greeting").textContent = `Welcome, ${data.name || ""}`;
+    document.getElementById("balance").textContent = money(data.balance);
+    document.getElementById("earned-total").textContent = money(data.earned_total);
+    document.getElementById("paid-total").textContent = money(data.paid_total);
+    document.getElementById("pending-total").textContent = money(data.pending_withdrawals);
+
+    certificateView(data);
+
     const total = links.reduce((n, l) => n + Number(l.unique_visitors), 0);
-    const money = (n) => "KES " + Number(n || 0).toLocaleString();
-    document.getElementById("balance").textContent = money(balance);
-    document.getElementById("earned-total").textContent = money(earned_total);
-    document.getElementById("paid-total").textContent = money(paid_total);
     document.getElementById("total-links").textContent = links.length;
     document.getElementById("total-visitors").textContent = total;
     document.getElementById("top-link").textContent = links[0] ? links[0].advertiser : "—";
 
+    const wdBody = document.getElementById("wd-body");
+    wdBody.innerHTML = withdrawals.length
+      ? withdrawals.map((w) => `<tr>
+          <td>${esc((w.created_at || "").slice(0, 10))}</td>
+          <td>${esc(w.phone)}</td>
+          <td>${money(w.amount)}</td>
+          <td><span class="pill ${esc(w.status)}">${esc(w.status)}</span></td>
+        </tr>`).join("")
+      : `<tr><td colspan="4" class="empty">No withdrawals yet.</td></tr>`;
+
+    const body = document.getElementById("links-body");
     if (!links.length) {
-      body.innerHTML = `<tr><td colspan="5" class="empty">No links yet. Ask the team to send you one.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" class="empty">No links yet. Links appear here once your certificate is approved.</td></tr>`;
       return;
     }
     body.innerHTML = links.map((l) => {
@@ -116,6 +185,18 @@
       </tr>`;
     }).join("");
   }
+
+  document.getElementById("withdraw-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("withdraw-msg");
+    const body = Object.fromEntries(new FormData(e.target));
+    const res = await fetch("/api/me/withdraw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { msg.textContent = data.error; return; }
+    msg.textContent = "Withdrawal requested. It will show as pending until it is paid.";
+    e.target.reset();
+    load();
+  });
 
   window.copyLink = async (url) => {
     const msg = document.getElementById("links-msg");
@@ -133,7 +214,7 @@
   });
 
   load().catch(() => {
-    document.getElementById("links-body").innerHTML = `<tr><td colspan="4" class="empty">Could not load your links. Please refresh.</td></tr>`;
+    document.getElementById("links-body").innerHTML = `<tr><td colspan="5" class="empty">Could not load your data. Please refresh.</td></tr>`;
   });
 </script>
 </body>

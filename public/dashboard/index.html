@@ -5,36 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your dashboard · Orivoclass</title>
 <style>
-  :root { --bg:#170a22; --panel:#241236; --ink:#eef2ff; --muted:#f5c6dc; --brand:#ff4d8d; --brand-2:#ffb703; --accent:#06d6a0; }
+  :root { --bg:#ffffff; --panel:#f3f3f3; --ink:#0a0a0a; --muted:#555555; --brand:#c6ff00; --brand-2:#ff5e3a; --accent:#00e5ff; }
   * { box-sizing: border-box; }
   body {
     margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(900px 500px at 10% -10%, rgba(255,77,141,.3), transparent 60%),
-                radial-gradient(800px 500px at 110% 10%, rgba(255,183,3,.2), transparent 60%), var(--bg);
+    background: radial-gradient(900px 500px at 10% -10%, rgba(198,255,0,.3), transparent 60%),
+                radial-gradient(800px 500px at 110% 10%, rgba(255,94,58,.2), transparent 60%), var(--bg);
     color: var(--ink); min-height: 100vh;
   }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid rgba(0,0,0,.08); }
   .logo { font-weight: 800; font-size: 1.1rem; }
   .logo span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   main { padding: 24px; max-width: 1000px; margin: 0 auto; display: grid; gap: 20px; }
-  .card { background: var(--panel); border: 1px solid rgba(255,255,255,.07); border-radius: 16px; padding: 22px; }
+  .card { background: var(--panel); border: 1px solid rgba(0,0,0,.07); border-radius: 16px; padding: 22px; }
   h1 { font-size: 1.6rem; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0; }
   h2 { margin: 0 0 12px; font-size: 1.1rem; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
   @media (max-width: 700px) { .stats { grid-template-columns: 1fr; } }
-  .stat { padding: 18px; border-radius: 14px; background: rgba(255,255,255,.04); }
+  .stat { padding: 18px; border-radius: 14px; background: rgba(0,0,0,.04); }
   .stat b { display: block; font-size: 1.8rem; background: linear-gradient(90deg, var(--brand), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .stat span { color: var(--muted); font-size: .9rem; }
   table { width: 100%; border-collapse: collapse; font-size: .95rem; }
-  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid rgba(255,255,255,.06); vertical-align: middle; }
+  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid rgba(0,0,0,.06); vertical-align: middle; }
   th { color: var(--muted); font-weight: 600; }
   .link { color: var(--brand-2); word-break: break-all; font-family: ui-monospace, monospace; font-size: .88rem; }
   button, .btn {
     padding: 10px 14px; border: 0; border-radius: 10px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block;
-    background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #1a0716; font-size: .92rem;
+    background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #0a0a0a; font-size: .92rem;
   }
-  button.secondary { background: rgba(255,255,255,.1); color: var(--ink); }
+  button.secondary { background: rgba(0,0,0,.1); color: var(--ink); }
   .msg { color: var(--muted); font-size: .9rem; margin-top: 10px; min-height: 1.2em; }
   .empty { color: var(--muted); padding: 18px 0; }
 </style>
@@ -51,6 +51,13 @@
     <p class="sub">Here are your tracked links and their results.</p>
   </section>
 
+  <section class="card" style="text-align:center">
+    <h2>Your balance</h2>
+    <p class="sub">What you have earned so far, minus what has been paid to you.</p>
+    <p style="font-size:2.4rem;font-weight:800;margin:10px 0"><span id="balance">KES 0</span></p>
+    <p class="sub">Earned: <span id="earned-total">KES 0</span> · Paid: <span id="paid-total">KES 0</span></p>
+  </section>
+
   <section class="card">
     <h2>Your results</h2>
     <div class="stats">
@@ -63,8 +70,8 @@
   <section class="card">
     <h2>Your links</h2>
     <table>
-      <thead><tr><th>Advertiser</th><th>Link</th><th>Unique visitors</th><th></th></tr></thead>
-      <tbody id="links-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+      <thead><tr><th>Advertiser</th><th>Link</th><th>Visitors</th><th>Earned</th><th></th></tr></thead>
+      <tbody id="links-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
     </table>
     <div class="msg" id="links-msg"></div>
   </section>
@@ -82,24 +89,29 @@
   async function load() {
     const res = await fetch("/api/me/stats");
     if (res.status === 401) { location.href = "/"; return; }
-    const { links } = await res.json();
+    const { links, balance, earned_total, paid_total } = await res.json();
 
     const body = document.getElementById("links-body");
     const total = links.reduce((n, l) => n + Number(l.unique_visitors), 0);
+    const money = (n) => "KES " + Number(n || 0).toLocaleString();
+    document.getElementById("balance").textContent = money(balance);
+    document.getElementById("earned-total").textContent = money(earned_total);
+    document.getElementById("paid-total").textContent = money(paid_total);
     document.getElementById("total-links").textContent = links.length;
     document.getElementById("total-visitors").textContent = total;
     document.getElementById("top-link").textContent = links[0] ? links[0].advertiser : "—";
 
     if (!links.length) {
-      body.innerHTML = `<tr><td colspan="4" class="empty">No links yet. Ask the team to send you one.</td></tr>`;
+      body.innerHTML = `<tr><td colspan="5" class="empty">No links yet. Ask the team to send you one.</td></tr>`;
       return;
     }
     body.innerHTML = links.map((l) => {
       const full = `${location.origin}/t/${l.code}`;
       return `<tr>
-        <td>${esc(l.advertiser)}</td>
+        <td>${esc(l.advertiser)}<br><small>KES ${esc(l.rate_per_visitor)} per visitor</small></td>
         <td class="link">${esc(full)}</td>
         <td>${l.unique_visitors}</td>
+        <td>${money(l.earned)}</td>
         <td><button class="secondary" onclick="copyLink('${esc(full)}')">Copy</button></td>
       </tr>`;
     }).join("");

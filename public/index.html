@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orivoclass · Advertiser Verification</title>
+<style>
+  :root {
+    --bg: #170a22;
+    --panel: #241236;
+    --ink: #eef2ff;
+    --muted: #f5c6dc;
+    --brand: #ff4d8d;
+    --brand-2: #ffb703;
+    --accent: #06d6a0;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(900px 500px at 10% -10%, rgba(255,77,141,.35), transparent 60%),
+      radial-gradient(800px 500px at 110% 10%, rgba(255,183,3,.25), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    min-height: 100vh;
+    line-height: 1.55;
+  }
+  header, main, footer { width: min(1080px, 92vw); margin: 0 auto; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 22px 0;
+  }
+  .logo { font-weight: 800; letter-spacing: .3px; font-size: 1.15rem; }
+  .logo span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  nav a {
+    color: var(--muted); text-decoration: none; margin-left: 18px; font-size: .95rem;
+  }
+  nav a:hover { color: var(--ink); }
+
+  .hero { padding: 64px 0 48px; display: grid; gap: 28px; grid-template-columns: 1.1fr .9fr; align-items: center; }
+  @media (max-width: 860px) { .hero { grid-template-columns: 1fr; } }
+  .eyebrow {
+    display: inline-block; padding: 6px 12px; border-radius: 999px;
+    background: rgba(255,77,141,.15); color: #ffd6e7; font-size: .85rem; font-weight: 600;
+  }
+  h1 { font-size: clamp(2rem, 4.5vw, 3.3rem); line-height: 1.1; margin: 16px 0; letter-spacing: -.02em; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, var(--accent), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: 1.08rem; max-width: 52ch; }
+  .cta-row { display: flex; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 12px 20px; border-radius: 12px; font-weight: 600;
+    text-decoration: none; border: 0; cursor: pointer; font-size: 1rem;
+  }
+  .btn-primary { background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #06101f; }
+  .btn-ghost { background: transparent; color: var(--ink); border: 1px solid rgba(255,255,255,.18); }
+
+  .card {
+    background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.08);
+    border-radius: var(--radius);
+    padding: 26px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  }
+  .card h2 { font-size: 1.25rem; margin-bottom: 4px; }
+  .card p.sub { color: var(--muted); font-size: .92rem; margin-bottom: 18px; }
+  .tabs { display: flex; gap: 6px; background: rgba(255,255,255,.05); padding: 4px; border-radius: 12px; margin-bottom: 18px; }
+  .tabs button {
+    flex: 1; padding: 9px; border: 0; background: transparent; color: var(--muted);
+    border-radius: 9px; font-weight: 600; cursor: pointer;
+  }
+  .tabs button.active { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+  label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 6px; }
+  input {
+    width: 100%; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.25);
+    color: var(--ink); font-size: 1rem;
+  }
+  input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+  .form-btn { width: 100%; margin-top: 18px; }
+  .msg { margin-top: 12px; font-size: .92rem; min-height: 1.2em; }
+  .msg.err { color: #fca5a5; }
+  .msg.ok { color: #86efac; }
+  .hidden { display: none; }
+
+  section.features { padding: 40px 0; display: grid; gap: 18px; grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 860px) { section.features { grid-template-columns: 1fr; } }
+  .feature { padding: 22px; border-radius: var(--radius); background: var(--panel); border: 1px solid rgba(255,255,255,.06); }
+  .feature .ico {
+    width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #06101f; font-weight: 800; margin-bottom: 14px;
+  }
+  .feature h3 { font-size: 1.05rem; margin-bottom: 6px; }
+  .feature p { color: var(--muted); font-size: .95rem; }
+
+  section.steps { padding: 30px 0 50px; }
+  section.steps h2 { font-size: 1.6rem; margin-bottom: 18px; }
+  .steps ol { display: grid; gap: 14px; counter-reset: step; list-style: none; grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 860px) { .steps ol { grid-template-columns: 1fr; } }
+  .steps li {
+    counter-increment: step; padding: 18px; border-radius: var(--radius);
+    background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.06);
+  }
+  .steps li::before {
+    content: counter(step); display: inline-grid; place-items: center; width: 30px; height: 30px;
+    border-radius: 50%; background: var(--accent); color: #1a0716; font-weight: 800; margin-bottom: 10px;
+  }
+  .steps li strong { display: block; margin-bottom: 4px; }
+  .steps li span { color: var(--muted); font-size: .93rem; }
+
+  footer { padding: 30px 0 46px; color: var(--muted); font-size: .9rem; border-top: 1px solid rgba(255,255,255,.07); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Orivo<span>class</span></div>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#verify">Verify certificate</a>
+    <a href="#account">Sign in</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div>
+      <span class="eyebrow">Free for everyone · Verified advertisers</span>
+      <h1>Share real traffic.<br><em>Get verified.</em></h1>
+      <p class="lead">Orivoclass connects verified advertisers with real visitors. Sign up free, create your advertiser profile, and receive a certificate with a unique number that anyone can check online.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#account">Create free account</a>
+        <a class="btn btn-ghost" href="#verify">Check a certificate</a>
+      </div>
+    </div>
+
+    <div class="card" id="account">
+      <div class="tabs">
+        <button id="tab-signup" class="active" type="button">Sign up</button>
+        <button id="tab-login" type="button">Log in</button>
+      </div>
+
+      <form id="signup-form">
+        <p class="sub">Free account. No payment needed to join.</p>
+        <label for="su-name">Full name</label>
+        <input id="su-name" name="name" required autocomplete="name">
+        <label for="su-email">Email</label>
+        <input id="su-email" name="email" type="email" required autocomplete="email">
+        <label for="su-pass">Password (8+ characters)</label>
+        <input id="su-pass" name="password" type="password" minlength="8" required autocomplete="new-password">
+        <button class="btn btn-primary form-btn" type="submit">Create account</button>
+        <div class="msg" id="su-msg"></div>
+      </form>
+
+      <form id="login-form" class="hidden">
+        <p class="sub">Welcome back. Log in to see your certificate.</p>
+        <label for="li-email">Email</label>
+        <input id="li-email" name="email" type="email" required autocomplete="email">
+        <label for="li-pass">Password</label>
+        <input id="li-pass" name="password" type="password" required autocomplete="current-password">
+        <button class="btn btn-primary form-btn" type="submit">Log in</button>
+        <div class="msg" id="li-msg"></div>
+      </form>
+    </div>
+  </section>
+
+  <section class="features" id="how">
+    <div class="feature">
+      <div class="ico">1</div>
+      <h3>Verified advertiser certificate</h3>
+      <p>Each advertiser receives a downloadable PDF with their name, a unique certificate number, and the issue date.</p>
+    </div>
+    <div class="feature">
+      <div class="ico">2</div>
+      <h3>Trackable links</h3>
+      <p>Your share links are tracked. Every visitor is counted once per link, so results are clear and fair.</p>
+    </div>
+    <div class="feature">
+      <div class="ico">3</div>
+      <h3>Public verification</h3>
+      <p>Anyone can confirm a certificate number on this site. No login needed.</p>
+    </div>
+  </section>
+
+  <section class="steps">
+    <h2>How it works</h2>
+    <ol>
+      <li><strong>Create an account</strong><span>Sign up free with your name and email.</span></li>
+      <li><strong>Get your advertiser profile</strong><span>Our team reviews and approves it.</span></li>
+      <li><strong>Receive your certificate</strong><span>Download it as a PDF with your number.</span></li>
+      <li><strong>Share and track</strong><span>Use your tracked links and watch the counts grow.</span></li>
+    </ol>
+  </section>
+
+  <section class="card" id="verify" style="margin-bottom: 40px;">
+    <h2>Verify a certificate</h2>
+    <p class="sub">Enter the certificate number to confirm it is valid.</p>
+    <form id="verify-form" style="display:flex; gap:10px; flex-wrap:wrap;">
+      <input id="ver-num" placeholder="e.g. ORV-2026-000123" required style="flex:1; min-width:220px;">
+      <button class="btn btn-primary" type="submit">Check</button>
+    </form>
+    <div class="msg" id="ver-msg"></div>
+  </section>
+</main>
+
+<footer>
+  <span>© 2026 Orivoclass</span>
+  <span><a href="#">Terms</a> · <a href="#">Privacy</a> · <a href="#">Contact</a></span>
+</footer>
+
+<script>
+  const API = "/api";
+
+  const tabSignup = document.getElementById("tab-signup");
+  const tabLogin = document.getElementById("tab-login");
+  const signupForm = document.getElementById("signup-form");
+  const loginForm = document.getElementById("login-form");
+
+  function showTab(which) {
+    const signup = which === "signup";
+    tabSignup.classList.toggle("active", signup);
+    tabLogin.classList.toggle("active", !signup);
+    signupForm.classList.toggle("hidden", !signup);
+    loginForm.classList.toggle("hidden", signup);
+  }
+  tabSignup.addEventListener("click", () => showTab("signup"));
+  tabLogin.addEventListener("click", () => showTab("login"));
+
+  async function post(path, body) {
+    const res = await fetch(API + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+    return data;
+  }
+
+  function setMsg(id, text, ok) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.className = "msg " + (ok ? "ok" : "err");
+  }
+
+  signupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(signupForm);
+    try {
+      await post("/signup", Object.fromEntries(f));
+      setMsg("su-msg", "Account created. You can now log in.", true);
+      signupForm.reset();
+    } catch (err) {
+      setMsg("su-msg", err.message, false);
+    }
+  });
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(loginForm);
+    try {
+      const data = await post("/login", Object.fromEntries(f));
+      setMsg("li-msg", "Logged in. Redirecting...", true);
+      window.location.href = data.redirect || "/dashboard";
+    } catch (err) {
+      setMsg("li-msg", err.message, false);
+    }
+  });
+
+  document.getElementById("verify-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const num = document.getElementById("ver-num").value.trim();
+    try {
+      const res = await fetch(API + "/verify/" + encodeURIComponent(num));
+      const data = await res.json();
+      if (!res.ok || !data.valid) throw new Error("No valid certificate found for this number.");
+      setMsg("ver-msg", `Valid: ${data.name}, issued ${data.issued_on}.`, true);
+    } catch (err) {
+      setMsg("ver-msg", err.message, false);
+    }
+  });
+</script>
+</body>
+</html>

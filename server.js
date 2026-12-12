@@ -94,17 +94,42 @@ function pdfEscape(s) {
   return s.replace(/[^\x20-\x7e]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 
-function buildCertificatePdf({ name, number, date }) {
+// Circle as four Bezier curves, for the verified stamp.
+function circlePath(cx, cy, r) {
+  const k = 0.5523 * r;
+  return [
+    `${cx + r} ${cy} m`,
+    `${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} c`,
+    `${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} c`,
+    `${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} c`,
+    `${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} c h S`,
+  ].join("\n");
+}
+
+function buildCertificatePdf({ holder, company, country, number, date }) {
   const stream = [
-    "0.1 0.2 0.45 RG 4 w 30 30 782 535 re S",
-    "0.49 0.36 1 RG 1.5 w 40 40 762 515 re S",
-    "BT /F2 36 Tf 150 455 Td (Certificate of Verification) Tj ET",
-    "BT /F1 16 Tf 300 410 Td (This certifies that) Tj ET",
-    `BT /F2 30 Tf 300 360 Td (${pdfEscape(name).slice(0, 60)}) Tj ET`,
-    "BT /F1 16 Tf 220 315 Td (is a verified advertiser on Orivoclass.) Tj ET",
-    `BT /F1 14 Tf 220 200 Td (Certificate number: ${pdfEscape(number)}) Tj ET`,
-    `BT /F1 14 Tf 220 175 Td (Issued: ${pdfEscape(date)}) Tj ET`,
-    "BT /F1 11 Tf 220 120 Td (Verify this certificate at the Orivoclass website using the number above.) Tj ET",
+    // Border
+    "0.8 0.9 0 RG 5 w 28 28 786 539 re S",
+    "0.1 0.1 0.1 RG 1 w 40 40 762 515 re S",
+    // Logo (text until a logo file is added)
+    "BT /F2 20 Tf 60 515 Td (ORIVOCLASS) Tj ET",
+    // Title and holder
+    "BT /F2 34 Tf 180 455 Td (Certificate of Verification) Tj ET",
+    "BT /F1 16 Tf 330 415 Td (This certifies that) Tj ET",
+    `BT /F2 28 Tf 330 375 Td (${pdfEscape(holder).slice(0, 50)}) Tj ET`,
+    `BT /F1 15 Tf 330 345 Td (from ${pdfEscape(country || "Kenya")}) Tj ET`,
+    `BT /F1 16 Tf 200 310 Td (is a verified advertiser: ${pdfEscape(company).slice(0, 50)}) Tj ET`,
+    `BT /F1 14 Tf 200 240 Td (Certificate number: ${pdfEscape(number)}) Tj ET`,
+    `BT /F1 14 Tf 200 215 Td (Issued: ${pdfEscape(date)}) Tj ET`,
+    // Signature line
+    "0.1 0.1 0.1 RG 1 w 200 150 m 420 150 l S",
+    "BT /F1 11 Tf 240 135 Td (Orivoclass Administrator) Tj ET",
+    // Stamp
+    "0.8 0.9 0 RG 3 w",
+    circlePath(700, 175, 62),
+    "BT /F2 15 Tf 655 180 Td (VERIFIED) Tj ET",
+    `BT /F1 10 Tf 668 160 Td (${pdfEscape(date)}) Tj ET`,
+    "BT /F1 11 Tf 200 100 Td (Verify this certificate at the Orivoclass website using the number above.) Tj ET",
   ].join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -132,7 +157,13 @@ app.get("/api/me/certificate.pdf", async (req, res) => {
   const adv = q.docs.map((d) => d.data()).sort((a, b) => (b.approved_at > a.approved_at ? 1 : -1))[0];
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${adv.certificate_number}.pdf"`);
-  res.send(buildCertificatePdf({ name: adv.company_name, number: adv.certificate_number, date: adv.approved_at.slice(0, 10) }));
+  res.send(buildCertificatePdf({
+    holder: user.name,
+    company: adv.company_name,
+    country: adv.country,
+    number: adv.certificate_number,
+    date: adv.approved_at.slice(0, 10),
+  }));
 });
 
 app.get("/api/verify/:number", async (req, res) => {
@@ -150,16 +181,38 @@ app.get("/api/admin/advertisers", requireAdmin, async (req, res) => {
 });
 
 app.post("/api/admin/advertisers", requireAdmin, async (req, res) => {
-  const { company_name, destination_url, user_id } = req.body || {};
+  const { company_name, destination_url, user_id, rate_per_visitor, country } = req.body || {};
   if (!company_name || !destination_url) return res.status(400).json({ error: "Company name and destination URL are required." });
   try { new URL(destination_url); } catch { return res.status(400).json({ error: "Destination URL is not valid (include https://)." }); }
   const id = await nextId("advertisers");
   await db.collection("advertisers").doc(String(id)).set({
     id, company_name: company_name.trim(), destination_url: destination_url.trim(),
+    country: (country || "Kenya").trim(),
     user_id: user_id || null, status: "pending", certificate_number: null,
-    approved_at: null, created_at: new Date().toISOString(),
+    approved_at: null, rate_per_visitor: Number(rate_per_visitor) || 0,
+    created_at: new Date().toISOString(),
   });
   res.json({ ok: true, id });
+});
+
+// Set the KES paid per unique visitor for an advertiser.
+app.post("/api/admin/advertisers/:id/rate", requireAdmin, async (req, res) => {
+  const rate = Number(req.body?.rate_per_visitor);
+  if (!(rate >= 0)) return res.status(400).json({ error: "Rate must be a number." });
+  await db.collection("advertisers").doc(req.params.id).update({ rate_per_visitor: rate });
+  res.json({ ok: true });
+});
+
+// Record a payout to a user (you pay manually, then log it here).
+app.post("/api/admin/payouts", requireAdmin, async (req, res) => {
+  const { user_id, amount } = req.body || {};
+  const amt = Number(amount);
+  if (!user_id || !(amt > 0)) return res.status(400).json({ error: "User ID and a positive amount are required." });
+  await db.collection("users").doc(String(user_id)).update({
+    paid_total: admin.firestore.FieldValue.increment(amt),
+  });
+  await db.collection("payouts").add({ user_id: Number(user_id), amount: amt, paid_at: new Date().toISOString() });
+  res.json({ ok: true });
 });
 
 app.post("/api/admin/advertisers/:id/approve", requireAdmin, async (req, res) => {
@@ -177,6 +230,11 @@ app.post("/api/admin/links", requireAdmin, async (req, res) => {
   const { advertiser_id, owner_user_id } = req.body || {};
   const adv = await db.collection("advertisers").doc(String(advertiser_id)).get();
   if (!adv.exists || adv.data().status !== "approved") return res.status(400).json({ error: "Approve the advertiser first." });
+  if (!owner_user_id) return res.status(400).json({ error: "Owner user ID is required so earnings can be tracked." });
+  // The person who shares the link must hold an approved certificate.
+  const cert = await db.collection("advertisers")
+    .where("user_id", "==", Number(owner_user_id)).where("status", "==", "approved").limit(1).get();
+  if (cert.empty) return res.status(400).json({ error: "That user has no approved certificate, so they cannot earn." });
   const id = await nextId("links");
   const code = randomHex(4);
   await db.collection("tracked_links").doc(String(id)).set({
@@ -214,8 +272,8 @@ app.get("/t/:code", async (req, res) => {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="1;url=${dest}">
 <title>Redirecting…</title>
-<style>body{font-family:system-ui;background:#170a22;color:#eef2ff;display:grid;place-items:center;height:100vh;margin:0}
-p{color:#f5c6dc}</style></head>
+<style>body{font-family:system-ui;background:#ffffff;color:#0a0a0a;display:grid;place-items:center;height:100vh;margin:0}
+p{color:#555555}</style></head>
 <body><div><h2>Redirecting…</h2><p>You are being sent to the advertiser's page.</p></div></body></html>`);
 });
 
@@ -227,7 +285,13 @@ async function linkRows(docs) {
     const l = d.data();
     const adv = await db.collection("advertisers").doc(String(l.advertiser_id)).get();
     const c = await db.collection("visits").where("link_id", "==", l.id).count().get();
-    rows.push({ id: l.id, code: l.code, advertiser: adv.exists ? adv.data().company_name : "", unique_visitors: c.data().count });
+    const rate = adv.exists ? Number(adv.data().rate_per_visitor || 0) : 0;
+    const visitors = c.data().count;
+    rows.push({
+      id: l.id, code: l.code, owner_user_id: l.owner_user_id || null,
+      advertiser: adv.exists ? adv.data().company_name : "",
+      rate_per_visitor: rate, unique_visitors: visitors, earned: visitors * rate,
+    });
   }
   return rows.sort((a, b) => b.unique_visitors - a.unique_visitors);
 }
@@ -240,7 +304,10 @@ app.get("/api/me/stats", async (req, res) => {
   const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: "Please log in." });
   const snap = await db.collection("tracked_links").where("owner_user_id", "==", user.id).get();
-  res.json({ links: await linkRows(snap.docs) });
+  const links = await linkRows(snap.docs);
+  const earned = links.reduce((n, l) => n + l.earned, 0);
+  const paid = Number(user.paid_total || 0);
+  res.json({ links, earned_total: earned, paid_total: paid, balance: earned - paid });
 });
 
 app.get("/api/admin/links/:id/countries", requireAdmin, async (req, res) => {

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your dashboard · Orivoclass</title>
+<style>
+  :root { --bg:#170a22; --panel:#241236; --ink:#eef2ff; --muted:#f5c6dc; --brand:#ff4d8d; --brand-2:#ffb703; --accent:#06d6a0; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(900px 500px at 10% -10%, rgba(255,77,141,.3), transparent 60%),
+                radial-gradient(800px 500px at 110% 10%, rgba(255,183,3,.2), transparent 60%), var(--bg);
+    color: var(--ink); min-height: 100vh;
+  }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .logo { font-weight: 800; font-size: 1.1rem; }
+  .logo span { background: linear-gradient(90deg, var(--brand), var(--brand-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  main { padding: 24px; max-width: 1000px; margin: 0 auto; display: grid; gap: 20px; }
+  .card { background: var(--panel); border: 1px solid rgba(255,255,255,.07); border-radius: 16px; padding: 22px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0; }
+  h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  @media (max-width: 700px) { .stats { grid-template-columns: 1fr; } }
+  .stat { padding: 18px; border-radius: 14px; background: rgba(255,255,255,.04); }
+  .stat b { display: block; font-size: 1.8rem; background: linear-gradient(90deg, var(--brand), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .stat span { color: var(--muted); font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid rgba(255,255,255,.06); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; }
+  .link { color: var(--brand-2); word-break: break-all; font-family: ui-monospace, monospace; font-size: .88rem; }
+  button, .btn {
+    padding: 10px 14px; border: 0; border-radius: 10px; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block;
+    background: linear-gradient(90deg, var(--brand), var(--brand-2)); color: #1a0716; font-size: .92rem;
+  }
+  button.secondary { background: rgba(255,255,255,.1); color: var(--ink); }
+  .msg { color: var(--muted); font-size: .9rem; margin-top: 10px; min-height: 1.2em; }
+  .empty { color: var(--muted); padding: 18px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Orivo<span>class</span></div>
+  <button class="secondary" id="logout">Log out</button>
+</header>
+
+<main>
+  <section>
+    <h1 id="greeting">Welcome</h1>
+    <p class="sub">Here are your tracked links and their results.</p>
+  </section>
+
+  <section class="card">
+    <h2>Your results</h2>
+    <div class="stats">
+      <div class="stat"><b id="total-links">0</b><span>Tracked links</span></div>
+      <div class="stat"><b id="total-visitors">0</b><span>Unique visitors</span></div>
+      <div class="stat"><b id="top-link">—</b><span>Top link</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Your links</h2>
+    <table>
+      <thead><tr><th>Advertiser</th><th>Link</th><th>Unique visitors</th><th></th></tr></thead>
+      <tbody id="links-body"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+    </table>
+    <div class="msg" id="links-msg"></div>
+  </section>
+
+  <section class="card">
+    <h2>Your certificate</h2>
+    <p class="sub">Available once your advertiser account has been approved.</p>
+    <p style="margin-top:14px"><a class="btn" href="/api/me/certificate.pdf">Download certificate (PDF)</a></p>
+  </section>
+</main>
+
+<script>
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  async function load() {
+    const res = await fetch("/api/me/stats");
+    if (res.status === 401) { location.href = "/"; return; }
+    const { links } = await res.json();
+
+    const body = document.getElementById("links-body");
+    const total = links.reduce((n, l) => n + Number(l.unique_visitors), 0);
+    document.getElementById("total-links").textContent = links.length;
+    document.getElementById("total-visitors").textContent = total;
+    document.getElementById("top-link").textContent = links[0] ? links[0].advertiser : "—";
+
+    if (!links.length) {
+      body.innerHTML = `<tr><td colspan="4" class="empty">No links yet. Ask the team to send you one.</td></tr>`;
+      return;
+    }
+    body.innerHTML = links.map((l) => {
+      const full = `${location.origin}/t/${l.code}`;
+      return `<tr>
+        <td>${esc(l.advertiser)}</td>
+        <td class="link">${esc(full)}</td>
+        <td>${l.unique_visitors}</td>
+        <td><button class="secondary" onclick="copyLink('${esc(full)}')">Copy</button></td>
+      </tr>`;
+    }).join("");
+  }
+
+  window.copyLink = async (url) => {
+    const msg = document.getElementById("links-msg");
+    try {
+      await navigator.clipboard.writeText(url);
+      msg.textContent = "Link copied. Share it with your audience.";
+    } catch {
+      msg.textContent = "Could not copy. Select the link and copy it manually.";
+    }
+  };
+
+  document.getElementById("logout").addEventListener("click", async () => {
+    await fetch("/api/logout", { method: "POST" });
+    location.href = "/";
+  });
+
+  load().catch(() => {
+    document.getElementById("links-body").innerHTML = `<tr><td colspan="4" class="empty">Could not load your links. Please refresh.</td></tr>`;
+  });
+</script>
+</body>
+</html>
